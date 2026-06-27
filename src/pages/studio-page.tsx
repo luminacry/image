@@ -1,27 +1,37 @@
 import {
   ArrowLeft,
-  Box,
   Clock,
   Cpu,
-  Film,
+  Download,
+  Frame,
+  Hand,
   History,
   ImageIcon,
+  LayoutGrid,
   Loader2,
   MessageCircle,
-  Monitor,
+  Minus,
+  MousePointer2,
   Palette,
-  Pause,
-  Play,
+  Plus,
   RotateCw,
+  Save,
   Search,
   Settings2,
+  Share2,
+  SlidersHorizontal,
   Sparkles,
-  Sun,
-  User,
   Wand2,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react'
 import { motion } from 'framer-motion'
-import type { FormEvent, ReactNode } from 'react'
+import type {
+  ComponentType,
+  FormEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+} from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
@@ -31,281 +41,467 @@ import { Input } from '@/components/ui/input'
 import { usePreferences, type Locale } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
 
-type GenerationMode = 'image' | 'video' | 'avatar'
+type CanvasTool = 'select' | 'pan' | 'frame'
+type NodeStatus = 'complete' | 'running' | 'failed'
+type GenerationMode = 'txt2img' | 'img2img' | 'inpaint' | 'outpaint'
+type GenerationAction = 'generate' | 'variation' | 'upscale' | 'inpaint' | 'outpaint'
 
-type HistoryItem = {
+type IconComponent = ComponentType<{ className?: string }>
+
+type GenerationNode = {
   id: string
+  accent: string
+  action: GenerationAction
+  createdAt: number
+  error?: string
+  imageUrl?: string
   mode: GenerationMode
-  url: string
+  model: string
+  parentId?: string
   prompt: string
-  timestamp: Date
+  revisedPrompt?: string
+  seed: number
+  size: string
+  status: NodeStatus
+  title: Record<Locale, string>
+  visual: number
+  x: number
+  y: number
+}
+
+type ImageApiResult = {
+  detail?: string
+  images?: Array<{ revisedPrompt?: string; url: string }>
+  model?: string
+  size?: string
 }
 
 type StudioCopy = {
+  action: string
+  actions: Record<GenerationAction, string>
+  api: string
   appName: string
-  home: string
-  title: string
-  subtitle: string
-  prompt: string
-  promptPlaceholder: Record<GenerationMode, string>
-  suggestions: string
-  advanced: string
-  negativePrompt: string
-  negativePlaceholder: string
-  style: string
-  background: string
-  lighting: string
-  pose: string
-  ratio: string
-  model: string
-  resolution: string
-  seed: string
-  steps: string
-  generate: Record<GenerationMode, string>
-  generating: Record<GenerationMode, string[]>
+  batch: string
+  canvas: string
+  canvasName: string
+  created: string
+  download: string
+  endpoint: string
+  export: string
+  failed: string
+  generation: string
+  generate: string
+  generating: string
+  grid: string
   history: string
-  searchHistory: string
-  emptyHistory: string
-  preview: string
-  previewHint: string
-  latest: string
+  home: string
+  images: string
+  model: string
+  negative: string
+  negativePlaceholder: string
+  outpaint: string
+  prompt: string
+  promptPlaceholder: string
+  queue: string
   ready: string
-  justNow: string
-  minutesAgo: string
-  hoursAgo: string
-  openSettings: string
-  play: string
-  pause: string
-  rotate: string
-  stopRotate: string
+  remix: string
+  repaint: string
+  resetView: string
+  saved: string
+  searchResults: string
+  seed: string
+  selected: string
+  share: string
+  steps: string
+  strength: string
+  template: string
+  upscale: string
+  zoom: string
   modes: Record<GenerationMode, string>
+  toolsMap: Record<CanvasTool, string>
 }
 
 const studioCopy: Record<Locale, StudioCopy> = {
   zh: {
-    appName: '一念成像 Studio',
+    action: '操作',
+    actions: {
+      generate: '新生成',
+      variation: '变体',
+      upscale: '放大',
+      inpaint: '局部重绘',
+      outpaint: '外扩',
+    },
+    api: 'MouuBox API',
+    appName: '一念成像 Canvas',
+    batch: '批量',
+    canvas: '生成画布',
+    canvasName: 'API 生成结果 / 无限画布',
+    created: '创建',
+    download: '下载图片',
+    endpoint: '画幅',
+    export: '导出',
+    failed: '生成失败',
+    generation: '生成参数',
+    generate: '调用 API 生成',
+    generating: '生成中',
+    grid: '网格',
+    history: '结果流',
     home: '首页',
-    title: '创作工作台',
-    subtitle: '把提示词、风格和输出预览放在同一个安静空间里。',
-    prompt: '提示词',
-    promptPlaceholder: {
-      image: '专业人像，青绿色背景，柔和棚拍光，细腻肤质，电影感构图',
-      video: '人物在城市夜色中慢慢转身，柔和霓虹，浅景深，电影镜头',
-      avatar: '写实 3D 头像，干净布光，精致面部细节，适合社交资料',
-    },
-    suggestions: '灵感建议',
-    advanced: '高级参数',
-    negativePrompt: '反向提示词',
-    negativePlaceholder: '模糊、低清、变形、过曝、杂乱背景',
-    style: '风格',
-    background: '背景',
-    lighting: '光线',
-    pose: '姿态',
-    ratio: '比例',
+    images: '张图',
     model: '模型',
-    resolution: '分辨率',
-    seed: '种子',
-    steps: '步数',
-    generate: {
-      image: '生成图片',
-      video: '生成视频',
-      avatar: '生成 3D 头像',
-    },
-    generating: {
-      image: ['理解画面语义', '铺设色彩与构图', '补齐最后的细节'],
-      video: ['拆解镜头节奏', '生成关键帧', '渲染动态预览'],
-      avatar: ['建立头部结构', '贴合材质与光照', '整理可用预览'],
-    },
-    history: '生成历史',
-    searchHistory: '搜索提示词',
-    emptyHistory: '还没有匹配的作品',
-    preview: '生成预览',
-    previewHint: '提交后会在这里看到最新结果。',
-    latest: '最新作品',
+    negative: '反向提示词',
+    negativePlaceholder: '低清、畸形、杂乱、错误文字、过曝、白边、硬边',
+    outpaint: '外扩',
+    prompt: '提示词',
+    promptPlaceholder: '高端护肤品广告图，半透明玻璃瓶，薄荷绿色背景，柔和自然光，精致水汽，商业摄影',
+    queue: '队列',
     ready: '准备生成',
-    justNow: '刚刚',
-    minutesAgo: '分钟前',
-    hoursAgo: '小时前',
-    openSettings: '返回参数',
-    play: '播放',
-    pause: '暂停',
-    rotate: '旋转',
-    stopRotate: '停止旋转',
+    remix: '变体',
+    repaint: '局部重绘',
+    resetView: '复位视图',
+    saved: '本地安全代理',
+    searchResults: '搜索结果',
+    seed: '种子',
+    selected: '选中结果',
+    share: '分享',
+    steps: '步数',
+    strength: '重绘强度',
+    template: '模板',
+    upscale: '放大',
+    zoom: '缩放',
     modes: {
-      image: '图片',
-      video: '视频',
-      avatar: '3D 头像',
+      txt2img: '文生图',
+      img2img: '图生图',
+      inpaint: '局部重绘',
+      outpaint: '外扩画面',
+    },
+    toolsMap: {
+      select: '选择',
+      pan: '漫游',
+      frame: '选区',
     },
   },
   en: {
-    appName: 'Mind to Image Studio',
+    action: 'Action',
+    actions: {
+      generate: 'Generate',
+      variation: 'Variation',
+      upscale: 'Upscale',
+      inpaint: 'Inpaint',
+      outpaint: 'Outpaint',
+    },
+    api: 'MouuBox API',
+    appName: 'Mind Image Canvas',
+    batch: 'Batch',
+    canvas: 'Generation canvas',
+    canvasName: 'API results / Infinite canvas',
+    created: 'Created',
+    download: 'Download image',
+    endpoint: 'Size',
+    export: 'Export',
+    failed: 'Generation failed',
+    generation: 'Generation settings',
+    generate: 'Generate via API',
+    generating: 'Generating',
+    grid: 'Grid',
+    history: 'Result stream',
     home: 'Home',
-    title: 'Creation workspace',
-    subtitle: 'Prompts, style controls, and previews share one calm working surface.',
-    prompt: 'Prompt',
-    promptPlaceholder: {
-      image: 'Professional portrait, teal background, soft studio light, refined skin detail',
-      video: 'A person turns slowly in a neon city night, shallow depth of field, cinematic lens',
-      avatar: 'Realistic 3D profile avatar, clean lighting, detailed facial features',
-    },
-    suggestions: 'Prompt ideas',
-    advanced: 'Advanced settings',
-    negativePrompt: 'Negative prompt',
-    negativePlaceholder: 'blurry, low quality, warped, overexposed, cluttered background',
-    style: 'Style',
-    background: 'Background',
-    lighting: 'Lighting',
-    pose: 'Pose',
-    ratio: 'Ratio',
+    images: 'images',
     model: 'Model',
-    resolution: 'Resolution',
+    negative: 'Negative prompt',
+    negativePlaceholder: 'low quality, warped, cluttered, bad text, overexposed, hard edges',
+    outpaint: 'Outpaint',
+    prompt: 'Prompt',
+    promptPlaceholder: 'Premium skincare campaign image, translucent glass bottle, mint green background, soft daylight, delicate mist, commercial photography',
+    queue: 'Queue',
+    ready: 'Ready',
+    remix: 'Variations',
+    repaint: 'Inpaint',
+    resetView: 'Reset view',
+    saved: 'Local secure proxy',
+    searchResults: 'Search results',
     seed: 'Seed',
+    selected: 'Selected result',
+    share: 'Share',
     steps: 'Steps',
-    generate: {
-      image: 'Generate image',
-      video: 'Generate video',
-      avatar: 'Generate 3D avatar',
-    },
-    generating: {
-      image: ['Reading visual intent', 'Laying color and composition', 'Resolving final details'],
-      video: ['Planning camera rhythm', 'Generating keyframes', 'Rendering motion preview'],
-      avatar: ['Building head structure', 'Applying materials and light', 'Preparing preview'],
-    },
-    history: 'Generation history',
-    searchHistory: 'Search prompts',
-    emptyHistory: 'No matching work yet',
-    preview: 'Generation preview',
-    previewHint: 'Your latest result will appear here after generation.',
-    latest: 'Latest work',
-    ready: 'Ready to generate',
-    justNow: 'Just now',
-    minutesAgo: 'm ago',
-    hoursAgo: 'h ago',
-    openSettings: 'Back to settings',
-    play: 'Play',
-    pause: 'Pause',
-    rotate: 'Rotate',
-    stopRotate: 'Stop rotation',
+    strength: 'Denoise strength',
+    template: 'Template',
+    upscale: 'Upscale',
+    zoom: 'Zoom',
     modes: {
-      image: 'Image',
-      video: 'Video',
-      avatar: '3D avatar',
+      txt2img: 'Text to image',
+      img2img: 'Image to image',
+      inpaint: 'Inpaint',
+      outpaint: 'Outpaint',
+    },
+    toolsMap: {
+      select: 'Select',
+      pan: 'Pan',
+      frame: 'Region',
     },
   },
 }
 
-const modeIcons = {
-  image: ImageIcon,
-  video: Film,
-  avatar: Box,
-}
+const canvasTools: Array<{ icon: IconComponent; id: CanvasTool; shortcut: string }> = [
+  { id: 'select', icon: MousePointer2, shortcut: 'V' },
+  { id: 'pan', icon: Hand, shortcut: 'H' },
+  { id: 'frame', icon: Frame, shortcut: 'F' },
+]
 
-const suggestions: Record<GenerationMode, Record<Locale, string[]>> = {
-  image: {
-    zh: ['青绿色背景的专业头像', '暖光下的艺术肖像', '自然窗光里的半身照'],
-    en: ['Professional headshot on a teal background', 'Art portrait in warm light', 'Half-body portrait in window light'],
-  },
-  video: {
-    zh: ['城市夜色慢动作转身', '棚拍中轻微表情变化', '产品感短镜头人物开场'],
-    en: ['Slow turn in a city night scene', 'Subtle expression change in studio', 'Product-style opening shot'],
-  },
-  avatar: {
-    zh: ['写实职业 3D 头像', '轻风格化卡通角色', '精致材质的头像半身像'],
-    en: ['Realistic professional 3D avatar', 'Lightly stylized character', 'Detailed material bust portrait'],
-  },
-}
+const defaultModels = ['gpt-image-1', 'gpt-image-1.5', 'gpt-image-2']
+const sizes = ['1024 x 1024', '1536 x 1024', '1024 x 1536', 'auto']
+const nodeWidth = 286
+const nodeMidY = 150
 
-const styleOptions = ['Editorial', 'Cinematic', 'Studio', 'Natural']
-const backgroundOptions = ['Studio', 'Mint', 'Warm gradient', 'City']
-const lightingOptions = ['Softbox', 'Window light', 'Rim light', 'Golden hour']
-const poseOptions = ['Profile', 'Front', 'Three-quarter', 'Dynamic']
-const ratioOptions = ['1:1', '4:5', '16:9', '9:16']
-const modelOptions: Record<GenerationMode, string[]> = {
-  image: ['Stable Diffusion XL', 'DALL-E 3', 'Imagen', 'Midjourney'],
-  video: ['Runway Gen-2', 'Pika', 'Sora', 'Luma'],
-  avatar: ['DreamShaper 3D', 'Meshy', 'Luma', '3D Diffusion'],
-}
-const resolutionOptions: Record<GenerationMode, string[]> = {
-  image: ['1024 x 1024', '1536 x 1536', '1024 x 1280'],
-  video: ['1024 x 576', '1280 x 720', '720 x 1280'],
-  avatar: ['1024 x 1024', '2048 x 2048', '1024 x 1280'],
-}
+const accents = ['#4c7c68', '#d27648', '#6c78d8', '#c79b2d', '#2f7f9f']
 
-const previewImages: Record<GenerationMode, string[]> = {
-  image: [
-    'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=1400&auto=format&fit=crop&q=85',
-    'https://images.unsplash.com/photo-1504051771394-dd2e66b2e08f?w=1400&auto=format&fit=crop&q=85',
-  ],
-  video: [
-    'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=1400&auto=format&fit=crop&q=85',
-    'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=1400&auto=format&fit=crop&q=85',
-  ],
-  avatar: [
-    'https://images.unsplash.com/photo-1635776063328-153b13e3c245?w=1400&auto=format&fit=crop&q=85',
-    'https://images.unsplash.com/photo-1635322966219-b75ed372eb01?w=1400&auto=format&fit=crop&q=85',
-  ],
-}
-
-const initialHistory: HistoryItem[] = [
+const visualRecipes = [
   {
-    id: '1',
-    mode: 'image',
-    url: previewImages.image[0],
-    prompt: 'Professional portrait with teal background and soft studio lighting',
-    timestamp: new Date(Date.now() - 1000 * 60 * 6),
+    bg: 'linear-gradient(135deg,#dff4ea 0%,#f8fbf4 48%,#b7dfd2 100%)',
+    bottle: 'linear-gradient(160deg,rgba(255,255,255,.72),rgba(172,214,200,.34))',
+    color: '#4c7c68',
+    glow: 'rgba(76,124,104,.28)',
+    label: '#f6fbf7',
   },
   {
-    id: '2',
-    mode: 'avatar',
-    url: previewImages.avatar[0],
-    prompt: 'Realistic 3D avatar with clean lighting and detailed facial material',
-    timestamp: new Date(Date.now() - 1000 * 60 * 42),
+    bg: 'linear-gradient(135deg,#f8e5d6 0%,#fff8ef 42%,#d8b08a 100%)',
+    bottle: 'linear-gradient(160deg,rgba(255,255,255,.72),rgba(221,166,119,.34))',
+    color: '#d27648',
+    glow: 'rgba(210,118,72,.28)',
+    label: '#fff6ec',
+  },
+  {
+    bg: 'linear-gradient(135deg,#e8e8ff 0%,#fbfbff 48%,#b6c1f1 100%)',
+    bottle: 'linear-gradient(160deg,rgba(255,255,255,.72),rgba(156,168,232,.36))',
+    color: '#6c78d8',
+    glow: 'rgba(108,120,216,.3)',
+    label: '#f7f8ff',
+  },
+  {
+    bg: 'linear-gradient(135deg,#fbefd0 0%,#fffaf1 46%,#d9c27a 100%)',
+    bottle: 'linear-gradient(160deg,rgba(255,255,255,.76),rgba(220,190,99,.34))',
+    color: '#c79b2d',
+    glow: 'rgba(232,189,84,.32)',
+    label: '#fff9df',
   },
 ]
 
-function formatDate(date: Date, copy: StudioCopy) {
-  const diffMins = Math.round((Date.now() - date.getTime()) / 60000)
+const initialNodes: GenerationNode[] = [
+  {
+    id: 'hero-bottle',
+    accent: accents[0],
+    action: 'generate',
+    createdAt: Date.now() - 1000 * 60 * 24,
+    imageUrl: '',
+    mode: 'txt2img',
+    model: defaultModels[0],
+    prompt: 'Premium skincare campaign image, translucent glass bottle, mint green background, soft daylight, delicate mist',
+    seed: 420991,
+    size: sizes[0],
+    status: 'complete',
+    title: { zh: '主视觉 01', en: 'Hero visual 01' },
+    visual: 0,
+    x: 120,
+    y: 112,
+  },
+  {
+    id: 'variation',
+    accent: accents[1],
+    action: 'variation',
+    createdAt: Date.now() - 1000 * 60 * 18,
+    mode: 'img2img',
+    model: defaultModels[0],
+    parentId: 'hero-bottle',
+    prompt: 'Same product, warmer light, reflective tabletop, editorial crop',
+    seed: 421044,
+    size: sizes[1],
+    status: 'complete',
+    title: { zh: '暖光变体', en: 'Warm variation' },
+    visual: 1,
+    x: 524,
+    y: 86,
+  },
+  {
+    id: 'outpaint',
+    accent: accents[2],
+    action: 'outpaint',
+    createdAt: Date.now() - 1000 * 60 * 12,
+    mode: 'outpaint',
+    model: defaultModels[1],
+    parentId: 'hero-bottle',
+    prompt: 'Extend the scene into a wide summer campaign backdrop with soft botanicals',
+    seed: 421102,
+    size: sizes[1],
+    status: 'complete',
+    title: { zh: '横幅外扩', en: 'Banner outpaint' },
+    visual: 2,
+    x: 304,
+    y: 438,
+  },
+]
 
-  if (diffMins < 1) {
-    return copy.justNow
-  }
-
-  if (diffMins < 60) {
-    return copy.minutesAgo === 'm ago' ? `${diffMins}${copy.minutesAgo}` : `${diffMins} ${copy.minutesAgo}`
-  }
-
-  const hours = Math.floor(diffMins / 60)
-  return copy.hoursAgo === 'h ago' ? `${hours}${copy.hoursAgo}` : `${hours} ${copy.hoursAgo}`
+const promptIdeas: Record<Locale, string[]> = {
+  zh: [
+    '产品三视图，正面、侧面、顶面，同一瓶精华液，浅暖灰背景，专业产品摄影',
+    '4宫格剧情推演，同一人物在雨夜街角从等待到转身离开，电影感光影',
+    '6宫格光影对比，同一香水瓶在金色时刻、阴天柔光、霓虹夜景等不同光线下',
+  ],
+  en: [
+    'Product reference sheet, front side and top views of the same serum bottle, warm gray background',
+    'Four-panel storyboard, one person on a rainy street corner moving from waiting to leaving',
+    'Six-panel lighting comparison of one perfume bottle under golden hour, overcast, neon night and more',
+  ],
 }
 
-function FieldShell({
-  icon: Icon,
-  label,
+function Surface({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <section
+      className={cn(
+        'rounded-lg border bg-card/88 shadow-2xl shadow-black/10 backdrop-blur-xl dark:bg-card/76 dark:shadow-black/40',
+        className,
+      )}
+    >
+      {children}
+    </section>
+  )
+}
+
+function SectionTitle({
   children,
+  icon: Icon,
 }: {
-  icon: typeof Palette
-  label: string
   children: ReactNode
+  icon: IconComponent
 }) {
   return (
-    <label className="space-y-2">
-      <span className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-        <Icon className="h-3.5 w-3.5" />
-        {label}
-      </span>
+    <div className="flex items-center gap-2 text-xs font-semibold uppercase text-muted-foreground">
+      <Icon className="h-3.5 w-3.5" />
       {children}
-    </label>
+    </div>
+  )
+}
+
+function normalizeSize(size: string) {
+  return size.toLowerCase() === 'auto' ? 'auto' : size.replace(/\s+/g, '')
+}
+
+function formatTime(value: number, locale: Locale) {
+  return new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(value)
+}
+
+function buildPrompt(basePrompt: string, negativePrompt: string, seed: number, steps: number, strength: number) {
+  const cleanPrompt = basePrompt.trim()
+  const cleanNegative = negativePrompt.trim()
+  const lines = [
+    cleanPrompt,
+    `Seed reference ${seed}. Rendering steps ${steps}. Edit strength ${strength}%.`,
+  ]
+
+  if (cleanNegative) {
+    lines.push(`Avoid: ${cleanNegative}.`)
+  }
+
+  return lines.join('\n')
+}
+
+function branchPrompt(action: GenerationAction, source: GenerationNode) {
+  if (action === 'variation') {
+    return `${source.prompt}, create a fresh variation with the same subject identity, new composition, refined lighting`
+  }
+
+  if (action === 'upscale') {
+    return `${source.prompt}, upscale quality, sharper material detail, clean commercial finish, high resolution`
+  }
+
+  if (action === 'inpaint') {
+    return `${source.prompt}, edit the selected region, improve the label and reflections while preserving the original subject`
+  }
+
+  if (action === 'outpaint') {
+    return `${source.prompt}, extend the scene beyond the current frame, coherent background, natural edge continuation`
+  }
+
+  return source.prompt
+}
+
+function GeneratedImage({
+  className,
+  imageUrl,
+  label,
+  status,
+  visual,
+}: {
+  className?: string
+  imageUrl?: string
+  label: string
+  status?: NodeStatus
+  visual: number
+}) {
+  const recipe = visualRecipes[visual % visualRecipes.length]
+
+  if (imageUrl) {
+    return (
+      <img
+        alt={label}
+        className={cn(
+          'h-full w-full object-cover',
+          status === 'running' && 'opacity-50 blur-[1px]',
+          className,
+        )}
+        src={imageUrl}
+      />
+    )
+  }
+
+  return (
+    <div
+      role="img"
+      aria-label={label}
+      className={cn('relative h-full w-full overflow-hidden', className)}
+      style={{ background: recipe.bg }}
+    >
+      <div
+        className="absolute -left-16 top-8 h-48 w-48 rounded-full blur-3xl"
+        style={{ backgroundColor: recipe.glow }}
+      />
+      <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/12 to-transparent" />
+      <div className="absolute left-[12%] top-[14%] h-[22%] w-[54%] rounded-full bg-white/34 blur-2xl" />
+      <div
+        className="absolute left-[18%] top-[16%] h-[66%] w-[24%] rounded-[2rem] border border-white/70 shadow-2xl shadow-black/20 backdrop-blur-sm"
+        style={{ background: recipe.bottle }}
+      >
+        <div className="absolute left-1/2 top-[-12%] h-[16%] w-[42%] -translate-x-1/2 rounded-t-xl border border-white/70 bg-white/60" />
+        <div
+          className="absolute left-[17%] right-[17%] top-[34%] h-[28%] rounded-lg border border-white/70"
+          style={{ backgroundColor: recipe.label }}
+        />
+        <div className="absolute bottom-[12%] left-[22%] right-[22%] h-1 rounded-full bg-white/60" />
+      </div>
+      <div
+        className="absolute bottom-[17%] right-[14%] h-[34%] w-[34%] rounded-[34%_66%_42%_58%] border border-white/52 shadow-xl shadow-black/10"
+        style={{ backgroundColor: recipe.color, opacity: 0.2 }}
+      />
+      <div className="absolute bottom-[14%] left-[8%] right-[8%] h-px bg-white/60" />
+      <div className="absolute right-[12%] top-[16%] grid gap-2">
+        <span className="h-2 w-16 rounded-full bg-white/54" />
+        <span className="h-2 w-10 rounded-full bg-white/40" />
+        <span className="h-2 w-14 rounded-full bg-white/34" />
+      </div>
+    </div>
   )
 }
 
 function StudioSelect({
-  value,
   onChange,
   options,
+  value,
 }: {
-  value: string
   onChange: (value: string) => void
   options: string[]
+  value: string
 }) {
   return (
     <select
@@ -322,448 +518,865 @@ function StudioSelect({
   )
 }
 
+function RangeControl({
+  label,
+  max,
+  min,
+  onChange,
+  suffix = '',
+  value,
+}: {
+  label: string
+  max: number
+  min: number
+  onChange: (value: number) => void
+  suffix?: string
+  value: number
+}) {
+  return (
+    <label className="block space-y-2">
+      <span className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+        {label}
+        <span className="tabular-nums text-foreground">
+          {value}
+          {suffix}
+        </span>
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="w-full accent-[var(--ring)]"
+      />
+    </label>
+  )
+}
+
 export function StudioPage() {
   const { locale } = usePreferences()
   const copy = studioCopy[locale]
-  const [mode, setMode] = useState<GenerationMode>('image')
+  const [activeTool, setActiveTool] = useState<CanvasTool>('select')
+  const [mode, setMode] = useState<GenerationMode>('txt2img')
   const [prompt, setPrompt] = useState('')
   const [negativePrompt, setNegativePrompt] = useState(copy.negativePlaceholder)
-  const [style, setStyle] = useState(styleOptions[1])
-  const [background, setBackground] = useState(backgroundOptions[1])
-  const [lighting, setLighting] = useState(lightingOptions[0])
-  const [pose, setPose] = useState(poseOptions[2])
-  const [ratio, setRatio] = useState(ratioOptions[1])
-  const [model, setModel] = useState(modelOptions.image[0])
-  const [resolution, setResolution] = useState(resolutionOptions.image[0])
-  const [seed, setSeed] = useState(248016)
-  const [steps, setSteps] = useState(34)
-  const [advanced, setAdvanced] = useState(false)
+  const [modelOptions, setModelOptions] = useState(defaultModels)
+  const [model, setModel] = useState(defaultModels[0])
+  const [size, setSize] = useState(sizes[0])
+  const [batch, setBatch] = useState(1)
+  const [steps, setSteps] = useState(32)
+  const [strength, setStrength] = useState(48)
+  const [zoom, setZoom] = useState(72)
+  const [seed, setSeed] = useState(420991)
+  const [showGrid, setShowGrid] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
-  const [progress, setProgress] = useState(0)
-  const [loadingTextIndex, setLoadingTextIndex] = useState(0)
-  const [isPlaying, setIsPlaying] = useState(false)
-  const [isRotating, setIsRotating] = useState(false)
-  const [selectedId, setSelectedId] = useState(initialHistory[0].id)
-  const [historyItems, setHistoryItems] = useState<HistoryItem[]>(initialHistory)
-  const loadingTexts = copy.generating[mode]
+  const [isGenerating, setIsGenerating] = useState(false)
+  const [selectedNodeId, setSelectedNodeId] = useState(initialNodes[0].id)
+  const [nodes, setNodes] = useState(initialNodes)
+  const [canvasOffset, setCanvasOffset] = useState({ x: 0, y: 0 })
+  const [panState, setPanState] = useState<{
+    pointerId: number
+    startX: number
+    startY: number
+    x: number
+    y: number
+  } | null>(null)
 
   useEffect(() => {
-    if (!isLoading) {
+    let ignore = false
+
+    fetch('/api/image/models')
+      .then((response) => response.json() as Promise<{ models?: string[] }>)
+      .then((data) => {
+        if (ignore) return
+        const nextModels = Array.isArray(data.models) && data.models.length ? data.models : defaultModels
+        setModelOptions(nextModels)
+        setModel((current) => (nextModels.includes(current) ? current : nextModels[0]))
+      })
+      .catch(() => {
+        if (!ignore) setModelOptions(defaultModels)
+      })
+
+    return () => {
+      ignore = true
+    }
+  }, [])
+
+  const selectedNode = nodes.find((node) => node.id === selectedNodeId) ?? nodes[0]
+  const completeNodes = nodes.filter((node) => node.status === 'complete')
+  const runningNodes = nodes.filter((node) => node.status === 'running')
+
+  const links = useMemo(
+    () =>
+      nodes.flatMap((node) => {
+        if (!node.parentId) return []
+        const parent = nodes.find((item) => item.id === node.parentId)
+        return parent ? [{ from: parent, to: node }] : []
+      }),
+    [nodes],
+  )
+
+  const filteredNodes = useMemo(
+    () =>
+      nodes.filter((node) =>
+        `${node.title[locale]} ${node.prompt} ${copy.modes[node.mode]} ${copy.actions[node.action]}`
+          .toLocaleLowerCase()
+          .includes(searchQuery.toLocaleLowerCase()),
+      ),
+    [copy.actions, copy.modes, locale, nodes, searchQuery],
+  )
+
+  const updateZoom = (nextZoom: number) => {
+    setZoom(Math.min(132, Math.max(42, nextZoom)))
+  }
+
+  const createPendingNodes = ({
+    action,
+    count,
+    parent,
+    requestPrompt,
+    requestMode,
+  }: {
+    action: GenerationAction
+    count: number
+    parent?: GenerationNode
+    requestMode: GenerationMode
+    requestPrompt: string
+  }) => {
+    const baseX = parent ? parent.x + 406 : 720 + (nodes.length % 3) * 46
+    const baseY = parent ? parent.y + (action === 'outpaint' ? 244 : 46) : 110 + (nodes.length % 4) * 88
+
+    return Array.from({ length: count }, (_, index) => {
+      const visual = (nodes.length + index) % visualRecipes.length
+      const id = `${Date.now()}-${index}`
+
+      return {
+        id,
+        accent: accents[(nodes.length + index) % accents.length],
+        action,
+        createdAt: Date.now(),
+        mode: requestMode,
+        model,
+        parentId: parent?.id,
+        prompt: requestPrompt,
+        seed: seed + index * 37,
+        size,
+        status: 'running' as const,
+        title: {
+          zh: `${copy.actions[action]} ${nodes.length + index + 1}`,
+          en: `${copy.actions[action]} ${nodes.length + index + 1}`,
+        },
+        visual,
+        x: baseX + index * 38,
+        y: baseY + index * 74,
+      }
+    })
+  }
+
+  const runGeneration = async ({
+    action = 'generate',
+    parent,
+    requestMode = mode,
+    requestPrompt,
+  }: {
+    action?: GenerationAction
+    parent?: GenerationNode
+    requestMode?: GenerationMode
+    requestPrompt: string
+  }) => {
+    const cleanPrompt = requestPrompt.trim() || copy.promptPlaceholder
+    const pendingNodes = createPendingNodes({
+      action,
+      count: batch,
+      parent,
+      requestMode,
+      requestPrompt: cleanPrompt,
+    })
+    const pendingIds = pendingNodes.map((node) => node.id)
+
+    setIsGenerating(true)
+    setNodes((currentNodes) => [...pendingNodes, ...currentNodes])
+    setSelectedNodeId(pendingIds[0])
+
+    try {
+      const response = await fetch('/api/image/generate', {
+        body: JSON.stringify({
+          model,
+          n: batch,
+          prompt: buildPrompt(cleanPrompt, negativePrompt, seed, steps, strength),
+          size: normalizeSize(size),
+        }),
+        headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+      })
+      const data = (await response.json().catch(() => ({}))) as ImageApiResult
+
+      if (!response.ok) {
+        throw new Error(data.detail || copy.failed)
+      }
+
+      const images = data.images || []
+      setNodes((currentNodes) =>
+        currentNodes.map((node) => {
+          const index = pendingIds.indexOf(node.id)
+
+          if (index < 0) return node
+
+          const image = images[index] || images[0]
+          if (!image?.url) {
+            return { ...node, error: copy.failed, status: 'failed' }
+          }
+
+          return {
+            ...node,
+            imageUrl: image.url,
+            model: data.model || model,
+            revisedPrompt: image.revisedPrompt,
+            size: data.size || size,
+            status: 'complete',
+          }
+        }),
+      )
+      setSeed((value) => value + 37 * batch)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : copy.failed
+      setNodes((currentNodes) =>
+        currentNodes.map((node) =>
+          pendingIds.includes(node.id) ? { ...node, error: message, status: 'failed' } : node,
+        ),
+      )
+    } finally {
+      setIsGenerating(false)
+    }
+  }
+
+  const handleGenerate = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    void runGeneration({ action: 'generate', requestMode: mode, requestPrompt: prompt })
+  }
+
+  const handleBranch = (action: GenerationAction) => {
+    if (!selectedNode) return
+    const nextMode: GenerationMode =
+      action === 'outpaint' ? 'outpaint' : action === 'inpaint' ? 'inpaint' : 'img2img'
+    void runGeneration({
+      action,
+      parent: selectedNode,
+      requestMode: nextMode,
+      requestPrompt: branchPrompt(action, selectedNode),
+    })
+  }
+
+  const handleDownload = (node: GenerationNode) => {
+    if (!node.imageUrl) return
+    const link = document.createElement('a')
+    link.href = node.imageUrl
+    link.download = `${node.id}.png`
+    link.click()
+  }
+
+  const handleCanvasPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement
+
+    if (
+      event.button !== 0 ||
+      target.closest('[data-node-card], button, input, textarea, select, a')
+    ) {
       return
     }
 
-    const progressTimer = window.setInterval(() => {
-      setProgress((current) => Math.min(96, current + (mode === 'image' ? 4 : mode === 'video' ? 2 : 2.6)))
-    }, 120)
-    const textTimer = window.setInterval(() => {
-      setLoadingTextIndex((current) => (current + 1) % loadingTexts.length)
-    }, 1200)
+    if (activeTool !== 'pan' && target.closest('[data-canvas-toolbar]')) return
 
-    return () => {
-      window.clearInterval(progressTimer)
-      window.clearInterval(textTimer)
-    }
-  }, [isLoading, loadingTexts.length, mode])
-
-  const filteredHistory = useMemo(
-    () =>
-      historyItems.filter((item) =>
-        item.prompt.toLocaleLowerCase().includes(searchQuery.toLocaleLowerCase()),
-      ),
-    [historyItems, searchQuery],
-  )
-
-  const currentItem = historyItems.find((item) => item.id === selectedId) ?? historyItems[0]
-
-  const handleModeChange = (nextMode: GenerationMode) => {
-    setMode(nextMode)
-    setModel(modelOptions[nextMode][0])
-    setResolution(resolutionOptions[nextMode][0])
-    setIsPlaying(false)
-    setIsRotating(false)
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setPanState({
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: canvasOffset.x,
+      y: canvasOffset.y,
+    })
   }
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    setProgress(0)
-    setLoadingTextIndex(0)
-    setIsLoading(true)
-
-    await new Promise((resolve) => window.setTimeout(resolve, mode === 'image' ? 1700 : mode === 'video' ? 2300 : 2100))
-
-    const nextItem = {
-      id: Date.now().toString(),
-      mode,
-      url: previewImages[mode][historyItems.length % previewImages[mode].length],
-      prompt: prompt.trim() || copy.promptPlaceholder[mode],
-      timestamp: new Date(),
-    }
-
-    setHistoryItems((items) => [nextItem, ...items])
-    setSelectedId(nextItem.id)
-    setProgress(100)
-    setIsLoading(false)
+  const handleCanvasPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!panState || panState.pointerId !== event.pointerId) return
+    setCanvasOffset({
+      x: panState.x + event.clientX - panState.startX,
+      y: panState.y + event.clientY - panState.startY,
+    })
   }
 
-  const ActiveModeIcon = modeIcons[mode]
+  const stopCanvasPan = () => {
+    setPanState(null)
+  }
 
   return (
     <main className="relative min-h-screen overflow-hidden bg-background text-foreground">
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_18%_12%,rgba(141,197,174,0.26),transparent_30%),radial-gradient(circle_at_86%_84%,rgba(236,184,132,0.22),transparent_28%)]" />
+      <div className="absolute inset-0 bg-[linear-gradient(135deg,rgba(217,238,230,0.68),transparent_34%),linear-gradient(315deg,rgba(236,184,132,0.22),transparent_42%)] dark:bg-[linear-gradient(135deg,rgba(38,58,52,0.58),transparent_34%),linear-gradient(315deg,rgba(99,75,53,0.22),transparent_42%)]" />
+      <div className="absolute inset-0 opacity-[0.36] [background-image:linear-gradient(to_right,rgba(76,124,104,0.08)_1px,transparent_1px),linear-gradient(to_bottom,rgba(76,124,104,0.08)_1px,transparent_1px)] [background-size:72px_72px]" />
       <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-foreground/20 to-transparent" />
 
-      <PreferenceControls className="fixed right-4 top-4 z-30 sm:right-6 sm:top-6" />
+      <PreferenceControls className="fixed right-4 top-4 z-30 hidden sm:right-6 sm:top-6 sm:flex" />
 
-      <div className="relative z-10 mx-auto flex min-h-screen w-full max-w-7xl flex-col px-4 py-4 sm:px-6 lg:px-8">
-        <header className="mb-4 flex min-h-12 items-center justify-between gap-4 pr-28 sm:pr-36">
-          <Link
-            to="/"
-            className="inline-flex h-10 items-center gap-2 rounded-lg border border-black/10 bg-white/80 px-3 text-sm font-semibold shadow-sm backdrop-blur-md transition-colors hover:bg-white dark:border-white/10 dark:bg-black/70 dark:hover:bg-black"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            {copy.home}
-          </Link>
+      <div className="relative z-10 flex min-h-screen flex-col">
+        <header className="mx-auto flex w-full max-w-[1540px] flex-col gap-3 px-4 pb-3 pt-4 sm:px-6 sm:pr-40 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 items-start gap-3 sm:items-center">
+            <Link
+              to="/"
+              className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-black/10 bg-white/80 px-3 text-sm font-semibold shadow-sm backdrop-blur-md transition-colors hover:bg-white dark:border-white/10 dark:bg-black/70 dark:hover:bg-black"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              {copy.home}
+            </Link>
 
-          <div className="hidden items-center gap-2 rounded-lg border border-black/10 bg-white/70 px-3 py-2 text-sm text-muted-foreground shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-black/50 md:flex">
-            <Sparkles className="h-4 w-4 text-emerald-700 dark:text-emerald-200" />
-            {copy.appName}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <h1 className="min-w-0 truncate font-serif text-2xl font-black leading-tight sm:text-3xl">
+                  {copy.appName}
+                </h1>
+                <span className="hidden rounded-lg border bg-card/70 px-2 py-1 text-xs font-semibold text-muted-foreground shadow-sm shadow-black/5 md:inline-flex">
+                  {copy.canvas}
+                </span>
+              </div>
+              <p className="mt-1 hidden text-sm text-muted-foreground sm:line-clamp-1">
+                {copy.canvasName} · {completeNodes.length} {copy.images} · {runningNodes.length}{' '}
+                {copy.queue}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex h-9 items-center gap-2 rounded-lg border bg-card/76 px-3 text-xs font-semibold text-muted-foreground shadow-sm backdrop-blur-md">
+              <span
+                className={cn(
+                  'h-2 w-2 rounded-full',
+                  runningNodes.length ? 'animate-pulse bg-amber-500' : 'bg-emerald-500',
+                )}
+              />
+              {copy.api}
+            </div>
+            <div className="inline-flex h-9 items-center gap-2 rounded-lg border bg-card/76 px-3 text-xs font-semibold text-muted-foreground shadow-sm backdrop-blur-md">
+              <Save className="h-4 w-4" />
+              {copy.saved}
+            </div>
+            <Button type="button" variant="outline" size="sm">
+              <Share2 className="mr-2 h-4 w-4" />
+              {copy.share}
+            </Button>
+            <Button type="button" size="sm" onClick={() => handleDownload(selectedNode)}>
+              <Download className="mr-2 h-4 w-4" />
+              {copy.export}
+            </Button>
+            <PreferenceControls className="flex sm:hidden" />
           </div>
         </header>
 
-        <section className="mb-5 grid gap-4 lg:grid-cols-[minmax(280px,410px)_1fr] lg:items-end">
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45, ease: 'easeOut' }}
-          >
-            <p className="mb-2 text-sm font-semibold uppercase text-muted-foreground">
-              {copy.appName}
-            </p>
-            <h1 className="font-serif text-4xl font-black tracking-normal text-balance sm:text-5xl">
-              {copy.title}
-            </h1>
-            <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
-              {copy.subtitle}
-            </p>
-          </motion.div>
-
-          <div className="grid grid-cols-3 gap-2 rounded-lg border bg-card/86 p-1 shadow-xl shadow-black/5 backdrop-blur-xl dark:bg-card/72">
-            {(Object.keys(copy.modes) as GenerationMode[]).map((itemMode) => {
-              const Icon = modeIcons[itemMode]
-
-              return (
-                <button
-                  key={itemMode}
-                  type="button"
-                  onClick={() => handleModeChange(itemMode)}
-                  className={cn(
-                    'flex h-11 min-w-0 items-center justify-center gap-2 rounded-lg px-3 text-sm font-semibold transition-all',
-                    mode === itemMode
-                      ? 'bg-primary text-primary-foreground shadow-sm shadow-black/10'
-                      : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
-                  )}
-                >
-                  <Icon className="h-4 w-4" />
-                  <span className="truncate">{copy.modes[itemMode]}</span>
-                </button>
-              )
-            })}
-          </div>
-        </section>
-
-        <section className="grid flex-1 gap-4 lg:grid-cols-[minmax(300px,420px)_minmax(0,1fr)_minmax(260px,320px)]">
-          <form
-            onSubmit={handleSubmit}
-            className="flex min-h-[640px] flex-col rounded-lg border bg-card/90 shadow-2xl shadow-black/10 backdrop-blur-xl dark:bg-card/76 dark:shadow-black/40"
-          >
-            <div className="border-b p-4">
-              <div className="flex items-center gap-2">
-                <MessageCircle className="h-4 w-4 text-muted-foreground" />
-                <h2 className="text-sm font-semibold">{copy.prompt}</h2>
-              </div>
-            </div>
-
-            <div className="flex-1 space-y-4 overflow-auto p-4">
-              <textarea
-                value={prompt}
-                onChange={(event) => setPrompt(event.target.value)}
-                placeholder={copy.promptPlaceholder[mode]}
-                className="min-h-32 w-full resize-none rounded-lg border border-input bg-background px-3 py-3 text-sm leading-6 text-foreground shadow-sm shadow-black/5 outline-none transition-shadow placeholder:text-muted-foreground/70 focus:border-ring focus:ring-[3px] focus:ring-ring/20"
-              />
-
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-                  <Wand2 className="h-3.5 w-3.5" />
-                  {copy.suggestions}
-                </div>
-                <div className="grid gap-2">
-                  {suggestions[mode][locale].map((suggestion) => (
+        <section className="mx-auto grid w-full max-w-[1540px] flex-1 gap-3 px-4 pb-4 sm:px-6 lg:grid-cols-[324px_minmax(0,1fr)_330px]">
+          <Surface className="flex min-h-[620px] flex-col overflow-hidden lg:min-h-[660px]">
+            <form onSubmit={handleGenerate} className="flex min-h-0 flex-1 flex-col">
+              <div className="border-b p-4">
+                <SectionTitle icon={MessageCircle}>{copy.prompt}</SectionTitle>
+                <textarea
+                  value={prompt}
+                  onChange={(event) => setPrompt(event.target.value)}
+                  placeholder={copy.promptPlaceholder}
+                  className="mt-3 min-h-32 w-full resize-none rounded-lg border border-input bg-background px-3 py-3 text-sm leading-6 text-foreground shadow-sm shadow-black/5 outline-none transition-shadow placeholder:text-muted-foreground/70 focus:border-ring focus:ring-[3px] focus:ring-ring/20"
+                />
+                <div className="mt-3 grid gap-2">
+                  {promptIdeas[locale].map((idea) => (
                     <button
-                      key={suggestion}
+                      key={idea}
                       type="button"
-                      onClick={() => setPrompt(suggestion)}
-                      className="rounded-lg border bg-background/70 px-3 py-2 text-left text-xs leading-5 text-muted-foreground shadow-sm shadow-black/5 transition-colors hover:border-ring/60 hover:text-foreground"
+                      onClick={() => setPrompt(idea)}
+                      className="rounded-lg border bg-background/68 px-3 py-2 text-left text-xs leading-5 text-muted-foreground shadow-sm shadow-black/5 transition-colors hover:border-ring/50 hover:text-foreground"
                     >
-                      {suggestion}
+                      <span className="mr-2 font-semibold text-foreground">{copy.template}</span>
+                      {idea}
                     </button>
                   ))}
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <FieldShell icon={Palette} label={copy.style}>
-                  <StudioSelect value={style} onChange={setStyle} options={styleOptions} />
-                </FieldShell>
-                <FieldShell icon={ImageIcon} label={copy.background}>
-                  <StudioSelect value={background} onChange={setBackground} options={backgroundOptions} />
-                </FieldShell>
-                <FieldShell icon={Sun} label={copy.lighting}>
-                  <StudioSelect value={lighting} onChange={setLighting} options={lightingOptions} />
-                </FieldShell>
-                <FieldShell icon={User} label={copy.pose}>
-                  <StudioSelect value={pose} onChange={setPose} options={poseOptions} />
-                </FieldShell>
-                <FieldShell icon={Monitor} label={copy.ratio}>
-                  <StudioSelect value={ratio} onChange={setRatio} options={ratioOptions} />
-                </FieldShell>
-                <FieldShell icon={Cpu} label={copy.model}>
-                  <StudioSelect value={model} onChange={setModel} options={modelOptions[mode]} />
-                </FieldShell>
-              </div>
-
-              <FieldShell icon={Settings2} label={copy.resolution}>
-                <StudioSelect value={resolution} onChange={setResolution} options={resolutionOptions[mode]} />
-              </FieldShell>
-
-              <label className="flex items-center justify-between rounded-lg border bg-background/70 px-3 py-2 text-sm shadow-sm shadow-black/5">
-                <span className="font-medium">{copy.advanced}</span>
-                <input
-                  type="checkbox"
-                  checked={advanced}
-                  onChange={(event) => setAdvanced(event.target.checked)}
-                  className="h-4 w-4 accent-[var(--ring)]"
-                />
-              </label>
-
-              {advanced ? (
-                <div className="space-y-4 rounded-lg border bg-muted/45 p-3">
-                  <label className="block space-y-2">
-                    <span className="text-xs font-semibold text-muted-foreground">
-                      {copy.negativePrompt}
-                    </span>
-                    <textarea
-                      value={negativePrompt}
-                      onChange={(event) => setNegativePrompt(event.target.value)}
-                      placeholder={copy.negativePlaceholder}
-                      className="min-h-20 w-full resize-none rounded-lg border border-input bg-card px-3 py-2 text-xs leading-5 outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/20"
-                    />
-                  </label>
-
-                  <label className="block space-y-2">
-                    <span className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                      {copy.seed}
-                      <span className="text-foreground">{seed}</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1000000}
-                      step={1}
-                      value={seed}
-                      onChange={(event) => setSeed(Number(event.target.value))}
-                      className="w-full accent-[var(--ring)]"
-                    />
-                  </label>
-
-                  <label className="block space-y-2">
-                    <span className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                      {copy.steps}
-                      <span className="text-foreground">{steps}</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={10}
-                      max={150}
-                      step={1}
-                      value={steps}
-                      onChange={(event) => setSteps(Number(event.target.value))}
-                      className="w-full accent-[var(--ring)]"
-                    />
-                  </label>
+              <div className="flex-1 space-y-4 overflow-auto p-4">
+                <SectionTitle icon={Settings2}>{copy.generation}</SectionTitle>
+                <div className="grid grid-cols-2 gap-2">
+                  {(Object.keys(copy.modes) as GenerationMode[]).map((itemMode) => (
+                    <button
+                      key={itemMode}
+                      type="button"
+                      onClick={() => setMode(itemMode)}
+                      className={cn(
+                        'h-10 rounded-lg border px-2 text-xs font-semibold transition-all',
+                        mode === itemMode
+                          ? 'border-ring/70 bg-primary text-primary-foreground shadow-sm shadow-black/10'
+                          : 'bg-background/70 text-muted-foreground hover:border-ring/50 hover:text-foreground',
+                      )}
+                    >
+                      {copy.modes[itemMode]}
+                    </button>
+                  ))}
                 </div>
-              ) : null}
-            </div>
 
-            <div className="border-t p-4">
-              <Button type="submit" className="h-11 w-full" disabled={isLoading}>
-                {isLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                {copy.generate[mode]}
-              </Button>
-            </div>
-          </form>
+                <label className="block space-y-2">
+                  <span className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+                    <Cpu className="h-3.5 w-3.5" />
+                    {copy.model}
+                  </span>
+                  <StudioSelect value={model} onChange={setModel} options={modelOptions} />
+                </label>
 
-          <div className="relative min-h-[640px] overflow-hidden rounded-lg border bg-card/90 shadow-2xl shadow-black/10 backdrop-blur-xl dark:bg-card/76 dark:shadow-black/40">
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_15%,rgba(141,197,174,0.18),transparent_28%),radial-gradient(circle_at_82%_80%,rgba(236,184,132,0.16),transparent_30%)]" />
+                <label className="block space-y-2">
+                  <span className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+                    <ImageIcon className="h-3.5 w-3.5" />
+                    {copy.endpoint}
+                  </span>
+                  <StudioSelect value={size} onChange={setSize} options={sizes} />
+                </label>
 
-            <div className="relative z-10 flex h-full min-h-[640px] flex-col">
-              <div className="flex items-center justify-between border-b p-4">
-                <div>
-                  <p className="text-xs font-semibold uppercase text-muted-foreground">
-                    {copy.preview}
-                  </p>
-                  <h2 className="mt-1 text-lg font-bold">{isLoading ? copy.generating[mode][loadingTextIndex] : copy.latest}</h2>
-                </div>
-                <div className="flex items-center gap-2 rounded-lg border bg-background/70 px-3 py-2 text-xs font-semibold text-muted-foreground">
-                  <ActiveModeIcon className="h-4 w-4" />
-                  {copy.modes[mode]}
+                <label className="block space-y-2">
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    {copy.negative}
+                  </span>
+                  <textarea
+                    value={negativePrompt}
+                    onChange={(event) => setNegativePrompt(event.target.value)}
+                    placeholder={copy.negativePlaceholder}
+                    className="min-h-20 w-full resize-none rounded-lg border border-input bg-background px-3 py-2 text-xs leading-5 outline-none transition-shadow focus:border-ring focus:ring-[3px] focus:ring-ring/20"
+                  />
+                </label>
+
+                <div className="grid gap-4 rounded-lg border bg-muted/42 p-3">
+                  <RangeControl
+                    label={copy.batch}
+                    min={1}
+                    max={2}
+                    value={batch}
+                    onChange={setBatch}
+                  />
+                  <RangeControl
+                    label={copy.steps}
+                    min={12}
+                    max={80}
+                    value={steps}
+                    onChange={setSteps}
+                  />
+                  <RangeControl
+                    label={copy.strength}
+                    min={0}
+                    max={100}
+                    value={strength}
+                    onChange={setStrength}
+                    suffix="%"
+                  />
+                  <RangeControl
+                    label={copy.seed}
+                    min={100000}
+                    max={999999}
+                    value={seed}
+                    onChange={setSeed}
+                  />
                 </div>
               </div>
 
-              <div className="flex flex-1 items-center justify-center p-4 sm:p-6">
-                <div className="relative aspect-[4/5] w-full max-w-[560px] overflow-hidden rounded-lg border bg-muted shadow-2xl shadow-black/20">
-                  {isLoading ? (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 bg-card/90 p-8 text-center">
-                      <div className="grid h-16 w-16 place-items-center rounded-full border border-ring/30 bg-accent text-accent-foreground">
-                        <Loader2 className="h-7 w-7 animate-spin" />
-                      </div>
-                      <div className="w-full max-w-xs">
-                        <p className="mb-3 text-sm font-semibold">{copy.generating[mode][loadingTextIndex]}</p>
-                        <div className="h-2 overflow-hidden rounded-full bg-muted">
-                          <div
-                            className="h-full rounded-full bg-primary transition-all duration-200"
-                            style={{ width: `${progress}%` }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  ) : currentItem ? (
-                    <>
-                      <img
-                        src={currentItem.url}
-                        alt={currentItem.prompt}
-                        className={cn(
-                          'h-full w-full object-cover transition-transform duration-700',
-                          isRotating && 'animate-[spin_7s_linear_infinite]',
-                          isPlaying && !isRotating && 'scale-105',
-                        )}
-                      />
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/76 via-black/28 to-transparent p-5 text-white">
-                        <div className="mb-2 inline-flex items-center rounded-full bg-white/14 px-2.5 py-1 text-xs backdrop-blur">
-                          <Clock className="mr-1.5 h-3.5 w-3.5" />
-                          {formatDate(currentItem.timestamp, copy)}
-                        </div>
-                        <p className="line-clamp-2 text-sm font-medium leading-6">
-                          {currentItem.prompt}
-                        </p>
-                      </div>
-                    </>
+              <div className="border-t p-4">
+                <Button type="submit" className="h-11 w-full" disabled={isGenerating}>
+                  {isGenerating ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   ) : (
-                    <div className="flex h-full flex-col items-center justify-center p-8 text-center text-muted-foreground">
-                      <ImageIcon className="mb-4 h-10 w-10" />
-                      <p className="text-sm">{copy.previewHint}</p>
-                    </div>
+                    <Wand2 className="mr-2 h-4 w-4" />
                   )}
-                </div>
+                  {isGenerating ? copy.generating : copy.generate}
+                </Button>
               </div>
+            </form>
+          </Surface>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t p-4">
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                  {isLoading ? copy.generating[mode][loadingTextIndex] : copy.ready}
-                </div>
-                <div className="flex items-center gap-2">
-                  {mode === 'video' ? (
-                    <Button type="button" variant="outline" size="sm" onClick={() => setIsPlaying((value) => !value)}>
-                      {isPlaying ? <Pause className="mr-2 h-4 w-4" /> : <Play className="mr-2 h-4 w-4" />}
-                      {isPlaying ? copy.pause : copy.play}
-                    </Button>
-                  ) : null}
-                  {mode === 'avatar' ? (
-                    <Button type="button" variant="outline" size="sm" onClick={() => setIsRotating((value) => !value)}>
-                      <RotateCw className="mr-2 h-4 w-4" />
-                      {isRotating ? copy.stopRotate : copy.rotate}
-                    </Button>
-                  ) : null}
-                  <Button type="button" variant="outline" size="sm">
-                    {copy.openSettings}
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </div>
+          <Surface
+            className={cn(
+              'relative min-h-[600px] overflow-hidden lg:min-h-[660px]',
+              panState ? 'cursor-grabbing' : activeTool === 'pan' ? 'cursor-grab' : 'cursor-default',
+            )}
+          >
+            <div
+              className="absolute inset-0 bg-[#f7f5ef] dark:bg-[#0b0e0f]"
+              onPointerDown={handleCanvasPointerDown}
+              onPointerMove={handleCanvasPointerMove}
+              onPointerUp={stopCanvasPan}
+              onPointerCancel={stopCanvasPan}
+            />
+            {showGrid ? (
+              <div
+                className="absolute inset-0 [background-image:linear-gradient(to_right,rgba(20,20,20,0.07)_1px,transparent_1px),linear-gradient(to_bottom,rgba(20,20,20,0.07)_1px,transparent_1px)] [background-size:32px_32px] dark:[background-image:linear-gradient(to_right,rgba(246,244,239,0.08)_1px,transparent_1px),linear-gradient(to_bottom,rgba(246,244,239,0.08)_1px,transparent_1px)]"
+                onPointerDown={handleCanvasPointerDown}
+                onPointerMove={handleCanvasPointerMove}
+                onPointerUp={stopCanvasPan}
+                onPointerCancel={stopCanvasPan}
+              />
+            ) : null}
 
-          <aside className="flex min-h-[640px] flex-col rounded-lg border bg-card/90 shadow-2xl shadow-black/10 backdrop-blur-xl dark:bg-card/76 dark:shadow-black/40">
-            <div className="flex items-center justify-between border-b p-4">
-              <div className="flex items-center gap-2">
-                <History className="h-4 w-4 text-muted-foreground" />
-                <h2 className="text-sm font-semibold">{copy.history}</h2>
-              </div>
-              <button
-                type="button"
-                className="rounded-lg px-2 py-1 text-xs font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-              >
-                {filteredHistory.length}
-              </button>
-            </div>
-
-            <div className="border-b p-4">
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder={copy.searchHistory}
-                  type="search"
-                  className="pl-9"
-                />
-              </div>
-            </div>
-
-            <div className="flex-1 space-y-2 overflow-auto p-3">
-              {filteredHistory.length > 0 ? (
-                filteredHistory.map((item) => {
-                  const Icon = modeIcons[item.mode]
+            <div
+              className="absolute left-4 right-4 top-4 z-20 flex flex-wrap items-center justify-between gap-2"
+              data-canvas-toolbar
+            >
+              <div className="inline-flex items-center gap-1 rounded-lg border bg-card/82 p-1 shadow-lg shadow-black/5 backdrop-blur-md">
+                {canvasTools.map((tool) => {
+                  const Icon = tool.icon
+                  const isActive = activeTool === tool.id
 
                   return (
                     <button
-                      key={item.id}
+                      key={tool.id}
                       type="button"
-                      onClick={() => {
-                        setSelectedId(item.id)
-                        handleModeChange(item.mode)
-                      }}
+                      onClick={() => setActiveTool(tool.id)}
                       className={cn(
-                        'grid w-full grid-cols-[64px,1fr] gap-3 rounded-lg border p-2 text-left transition-all',
-                        selectedId === item.id
-                          ? 'border-ring/60 bg-accent/70'
-                          : 'bg-background/62 hover:border-ring/40 hover:bg-background',
+                        'grid h-8 w-8 place-items-center rounded-lg transition-colors',
+                        isActive
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+                      )}
+                      title={`${copy.toolsMap[tool.id]} (${tool.shortcut})`}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="inline-flex items-center gap-1 rounded-lg border bg-card/82 p-1 shadow-lg shadow-black/5 backdrop-blur-md">
+                <button
+                  type="button"
+                  onClick={() => setShowGrid((value) => !value)}
+                  className={cn(
+                    'grid h-8 w-8 place-items-center rounded-lg transition-colors',
+                    showGrid
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+                  )}
+                  title={copy.grid}
+                >
+                  <LayoutGrid className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateZoom(zoom - 8)}
+                  className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                  title="Zoom out"
+                >
+                  <ZoomOut className="h-4 w-4" />
+                </button>
+                <span className="min-w-12 px-2 text-center text-xs font-bold tabular-nums">
+                  {zoom}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => updateZoom(zoom + 8)}
+                  className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                  title="Zoom in"
+                >
+                  <ZoomIn className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCanvasOffset({ x: 0, y: 0 })
+                    setZoom(72)
+                  }}
+                  className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                  title={copy.resetView}
+                >
+                  <RotateCw className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div
+              className="absolute left-[58%] top-[47%] h-[820px] w-[1280px] lg:left-[60%]"
+              style={{
+                transform: `translate(calc(-50% + ${canvasOffset.x}px), calc(-50% + ${canvasOffset.y}px))`,
+              }}
+            >
+              <motion.div
+                className="relative h-full w-full origin-center"
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: zoom / 100 }}
+                transition={{ duration: 0.45, ease: 'easeOut' }}
+              >
+                <svg className="absolute inset-0 h-full w-full overflow-visible" fill="none">
+                  {links.map(({ from, to }) => {
+                    const startX = from.x + nodeWidth
+                    const startY = from.y + nodeMidY
+                    const endX = to.x
+                    const endY = to.y + nodeMidY
+                    const bend = Math.max(90, Math.abs(endX - startX) * 0.42)
+
+                    return (
+                      <path
+                        key={`${from.id}-${to.id}`}
+                        d={`M ${startX} ${startY} C ${startX + bend} ${startY}, ${endX - bend} ${endY}, ${endX} ${endY}`}
+                        stroke={to.accent}
+                        strokeDasharray="8 8"
+                        strokeLinecap="round"
+                        strokeWidth="3"
+                        opacity="0.5"
+                      />
+                    )
+                  })}
+                </svg>
+
+                {nodes.map((node) => {
+                  const isSelected = selectedNodeId === node.id
+
+                  return (
+                    <button
+                      key={node.id}
+                      type="button"
+                      data-node-card
+                      onClick={() => setSelectedNodeId(node.id)}
+                      className={cn(
+                        'group absolute w-[286px] overflow-hidden rounded-lg border bg-card text-left shadow-2xl shadow-black/14 transition-all',
+                        isSelected
+                          ? 'border-ring ring-4 ring-ring/18'
+                          : 'border-black/10 hover:-translate-y-1 hover:border-ring/50 dark:border-white/10',
+                        node.status === 'running' && 'border-dashed',
+                        node.status === 'failed' && 'border-destructive/70',
+                      )}
+                      style={{ left: node.x, top: node.y }}
+                    >
+                      <div className="relative aspect-[4/3] overflow-hidden bg-muted">
+                        <GeneratedImage
+                          imageUrl={node.imageUrl}
+                          label={node.title[locale]}
+                          status={node.status}
+                          visual={node.visual}
+                          className={cn(
+                            'transition-transform duration-500',
+                            node.status === 'complete' && 'group-hover:scale-105',
+                          )}
+                        />
+                        {node.status === 'running' ? (
+                          <div className="absolute inset-0 grid place-items-center bg-card/52 backdrop-blur-[1px]">
+                            <div className="grid h-12 w-12 place-items-center rounded-full border bg-background/90">
+                              <Loader2 className="h-5 w-5 animate-spin" />
+                            </div>
+                          </div>
+                        ) : null}
+                        {node.status === 'failed' ? (
+                          <div className="absolute inset-0 grid place-items-center bg-card/72 p-4 text-center text-xs font-semibold text-destructive backdrop-blur-sm">
+                            {node.error || copy.failed}
+                          </div>
+                        ) : null}
+                        <span
+                          className="absolute left-3 top-3 rounded-lg px-2 py-1 text-xs font-bold text-white shadow-lg"
+                          style={{ backgroundColor: node.accent }}
+                        >
+                          {copy.actions[node.action]}
+                        </span>
+                      </div>
+                      <div className="p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <h2 className="truncate text-sm font-bold">{node.title[locale]}</h2>
+                          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                            {node.size.split(' ')[0]}
+                          </span>
+                        </div>
+                        <p className="mt-2 line-clamp-2 text-xs leading-5 text-muted-foreground">
+                          {node.prompt}
+                        </p>
+                      </div>
+                    </button>
+                  )
+                })}
+              </motion.div>
+            </div>
+
+            <div className="absolute bottom-4 left-4 z-20 rounded-lg border bg-card/84 px-3 py-2 text-xs font-semibold text-muted-foreground shadow-lg shadow-black/5 backdrop-blur-md">
+              {runningNodes.length ? copy.generating : copy.ready} · {copy.toolsMap[activeTool]} ·{' '}
+              {copy.zoom} {zoom}%
+            </div>
+
+            <div className="absolute bottom-4 right-4 z-20 h-28 w-40 rounded-lg border bg-card/86 p-2 shadow-xl shadow-black/10 backdrop-blur-md">
+              <div className="relative h-full rounded-lg border bg-[#f7f5ef] dark:bg-[#0b0e0f]">
+                {nodes.slice(0, 8).map((node) => (
+                  <span
+                    key={node.id}
+                    className="absolute h-4 w-6 rounded-sm border border-black/10"
+                    style={{
+                      backgroundColor: node.status === 'failed' ? '#c64646' : node.accent,
+                      left: `${10 + node.x / 12}px`,
+                      top: `${8 + node.y / 14}px`,
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          </Surface>
+
+          <Surface className="flex min-h-[620px] flex-col overflow-hidden lg:min-h-[660px]">
+            <div className="border-b p-4">
+              <SectionTitle icon={SlidersHorizontal}>{copy.selected}</SectionTitle>
+              <div className="mt-4 overflow-hidden rounded-lg border bg-background/62">
+                <div className="relative aspect-[4/3] overflow-hidden bg-muted">
+                  <GeneratedImage
+                    imageUrl={selectedNode.imageUrl}
+                    label={selectedNode.title[locale]}
+                    status={selectedNode.status}
+                    visual={selectedNode.visual}
+                  />
+                  {selectedNode.status === 'running' ? (
+                    <div className="absolute inset-0 grid place-items-center bg-card/54">
+                      <Loader2 className="h-6 w-6 animate-spin" />
+                    </div>
+                  ) : null}
+                </div>
+                <div className="p-3">
+                  <p className="text-sm font-bold">{selectedNode.title[locale]}</p>
+                  <p className="mt-2 line-clamp-3 text-xs leading-5 text-muted-foreground">
+                    {selectedNode.revisedPrompt || selectedNode.prompt}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-auto p-4">
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isGenerating}
+                  onClick={() => handleBranch('variation')}
+                >
+                  <RotateCw className="mr-2 h-4 w-4" />
+                  {copy.remix}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isGenerating}
+                  onClick={() => handleBranch('upscale')}
+                >
+                  <Sparkles className="mr-2 h-4 w-4" />
+                  {copy.upscale}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isGenerating}
+                  onClick={() => handleBranch('inpaint')}
+                >
+                  <Palette className="mr-2 h-4 w-4" />
+                  {copy.repaint}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isGenerating}
+                  onClick={() => handleBranch('outpaint')}
+                >
+                  <Frame className="mr-2 h-4 w-4" />
+                  {copy.outpaint}
+                </Button>
+              </div>
+
+              <div className="grid gap-3 rounded-lg border bg-muted/40 p-3">
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="text-muted-foreground">{copy.model}</span>
+                  <span className="truncate font-semibold">{selectedNode.model}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="text-muted-foreground">{copy.seed}</span>
+                  <span className="font-semibold tabular-nums">{selectedNode.seed}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="text-muted-foreground">{copy.endpoint}</span>
+                  <span className="font-semibold">{selectedNode.size}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="text-muted-foreground">{copy.action}</span>
+                  <span className="font-semibold">{copy.actions[selectedNode.action]}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="text-muted-foreground">{copy.created}</span>
+                  <span className="font-semibold">{formatTime(selectedNode.createdAt, locale)}</span>
+                </div>
+              </div>
+
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full"
+                disabled={!selectedNode.imageUrl}
+                onClick={() => handleDownload(selectedNode)}
+              >
+                <Download className="mr-2 h-4 w-4" />
+                {copy.download}
+              </Button>
+
+              <div className="space-y-3">
+                <SectionTitle icon={History}>{copy.history}</SectionTitle>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    placeholder={copy.searchResults}
+                    type="search"
+                    className="pl-9"
+                  />
+                </div>
+                <div className="space-y-2">
+                  {filteredNodes.slice(0, 7).map((node) => (
+                    <button
+                      key={node.id}
+                      type="button"
+                      onClick={() => setSelectedNodeId(node.id)}
+                      className={cn(
+                        'grid w-full grid-cols-[54px,1fr] gap-3 rounded-lg border p-2 text-left transition-colors',
+                        selectedNodeId === node.id
+                          ? 'border-ring/60 bg-accent/72'
+                          : 'bg-background/58 hover:border-ring/40 hover:bg-background/86',
                       )}
                     >
-                      <img
-                        src={item.url}
-                        alt=""
-                        className="h-16 w-16 rounded-lg object-cover"
+                      <GeneratedImage
+                        imageUrl={node.imageUrl}
+                        label={node.title[locale]}
+                        status={node.status}
+                        visual={node.visual}
+                        className="h-14 w-14 rounded-lg"
                       />
                       <span className="min-w-0">
-                        <span className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-                          <Icon className="h-3.5 w-3.5" />
-                          {copy.modes[item.mode]} · {formatDate(item.timestamp, copy)}
+                        <span className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                          <Clock className="h-3.5 w-3.5" />
+                          {node.status === 'running'
+                            ? copy.generating
+                            : node.status === 'failed'
+                              ? copy.failed
+                              : copy.actions[node.action]}
                         </span>
-                        <span className="line-clamp-2 text-sm font-medium leading-5">
-                          {item.prompt}
+                        <span className="mt-1 block truncate text-sm font-semibold">
+                          {node.title[locale]}
                         </span>
                       </span>
                     </button>
-                  )
-                })
-              ) : (
-                <div className="grid min-h-40 place-items-center rounded-lg border border-dashed text-sm text-muted-foreground">
-                  {copy.emptyHistory}
+                  ))}
                 </div>
-              )}
+              </div>
             </div>
-          </aside>
+
+            <div className="grid grid-cols-2 gap-2 border-t p-4">
+              <Button type="button" variant="outline" onClick={() => setSelectedNodeId(runningNodes[0]?.id || selectedNode.id)}>
+                <Minus className="mr-2 h-4 w-4" />
+                {copy.queue}
+              </Button>
+              <Button type="button" onClick={() => setCanvasOffset({ x: 0, y: 0 })}>
+                <Plus className="mr-2 h-4 w-4" />
+                {copy.canvas}
+              </Button>
+            </div>
+          </Surface>
         </section>
       </div>
     </main>
